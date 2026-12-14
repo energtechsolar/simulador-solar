@@ -271,11 +271,11 @@
     <div class="field">
       <label class="flbl">Tipo de ligação elétrica</label>
       <div class="pill-row" id="ligPills">
-        <div class="pill selected" onclick="selecionarLigacao('mono',50,this)">Monofásico<span>R$ 50/mês</span></div>
-        <div class="pill" onclick="selecionarLigacao('bi',70,this)">Bifásico<span>R$ 70/mês</span></div>
-        <div class="pill" onclick="selecionarLigacao('tri',140,this)">Trifásico<span>R$ 140/mês</span></div>
+        <div class="pill selected" onclick="selecionarLigacao('mono',27,this)">Monofásico<span>mín. R$ 27/mês</span></div>
+        <div class="pill" onclick="selecionarLigacao('bi',45,this)">Bifásico<span>mín. R$ 45/mês</span></div>
+        <div class="pill" onclick="selecionarLigacao('tri',90,this)">Trifásico<span>mín. R$ 90/mês</span></div>
       </div>
-      <div style="font-size:11px;color:#999;margin-top:6px">Taxa fixa da concessionária (COSIP inclusa) — permanece mesmo com solar</div>
+      <div style="font-size:11px;color:#999;margin-top:6px">Taxa mínima da concessionária. A simulação já usa as regras de 2027: a conta com solar paga a taxa mínima (ou o Fio B, o que for maior) + a nova taxa ECR sobre a energia compensada.</div>
     </div>
 
     <div class="divider"></div>
@@ -492,7 +492,20 @@
   ];
 
   let prazo = 60, valorSistema = 0, sistemaSelecionado = null;
-  let tipoLigacao = 'mono', taxaFixa = 50;
+  let tipoLigacao = 'mono', taxaFixa = 27;
+
+  // ---- CONTA COM SOLAR — regras de 2027 (Lei 15.269/2025: Fio B 75% + ECR, GD II) ----
+  // valores por kWh compensado, com impostos (estimativa calibrada em faturas Celesc 2026)
+  const REGRA_2027 = { fiob_kwh: 0.185, ecr_kwh: 0.224, autoconsumo: 0.30, minimo_kwh: { mono: 30, bi: 50, tri: 100 } };
+  function contaComSolar(consumo, geracao, lig) {
+    const T = TARIFA_CELESC, p = REGRA_2027;
+    const auto = Math.min(consumo * p.autoconsumo, geracao);           // usado na hora: não paga Fio B nem ECR
+    const compensado = Math.max(0, Math.min(geracao - auto, consumo - auto));
+    const falta = Math.max(0, consumo - auto - compensado);            // o que o sistema não cobre
+    const minimo = (p.minimo_kwh[lig] || 30) * T;
+    const base = Math.max(minimo, compensado * p.fiob_kwh + falta * T);
+    return { total: base + compensado * p.ecr_kwh, minimo, falta: falta * T };
+  }
 
   // ---- RENDA ----
   function syncSlider(v) {
@@ -692,8 +705,9 @@
       taxa_fixa_mes:        taxaFixa,
       sistema_recomendado:  s ? s.nome : 'Acima da tabela',
       inversor:             s ? s.inversor : null,
-      economia_mes_fase2:   s ? parseFloat(((s.geracao * T_ENERG) - taxaFixa).toFixed(2)) : null,
-      economia_ano_fase2:   s ? parseFloat((((s.geracao * T_ENERG) - taxaFixa)*12).toFixed(2)) : null,
+      economia_mes_fase2:   s ? parseFloat((contaR - contaComSolar(consumoKwh, s.geracao, tipoLigacao).total).toFixed(2)) : null,
+      economia_ano_fase2:   s ? parseFloat(((contaR - contaComSolar(consumoKwh, s.geracao, tipoLigacao).total)*12).toFixed(2)) : null,
+      nova_conta_2027:      s ? parseFloat(contaComSolar(consumoKwh, s.geracao, tipoLigacao).total.toFixed(2)) : null,
       tarifa_energtech:     T_ENERG,
       timestamp:            new Date().toISOString()
     };
@@ -755,11 +769,12 @@
     const lib90      = valorSistema * 0.9;
     const lib10      = valorSistema * 0.1;
 
-    const valorEntregueMes = s.geracao * T_ENERG;
+    const nova      = contaComSolar(consumo, s.geracao, tipoLigacao);
+    const novaConta = nova.total;
     const sobraKwh  = s.geracao - consumo;
     const sobraR    = sobraKwh * T_ENERG;
-    const saldoF1   = valorEntregueMes - pmt - taxaFixa;
-    const econLiqF2 = valorEntregueMes - taxaFixa;
+    const econLiqF2 = Math.max(0, contaAtual - novaConta);
+    const saldoF1   = econLiqF2 - pmt;
     const econAnoF2 = econLiqF2 * 12;
     const payback   = econLiqF2 > 0 ? (valorSistema / econLiqF2 / 12).toFixed(1) : '—';
     const nomeLig   = tipoLigacao==='mono'?'monofásico':tipoLigacao==='bi'?'bifásico':'trifásico';
@@ -778,14 +793,14 @@
     const sinalSaldo = saldoF1 >= 0 ? '+ ' : '';
 
     document.getElementById('roiFase1').innerHTML = `
-      <div class="roi-row"><span class="rl">Energia solar gerada (${s.geracao} kWh × R$ 0,89)</span><span class="rv verde">R$ ${fmtR(valorEntregueMes)}/mês</span></div>
+      <div class="roi-row"><span class="rl">Conta de luz hoje</span><span class="rv verde">R$ ${fmtR(contaAtual)}/mês</span></div>
       <div class="roi-row"><span class="rl">Parcela mensal do financiamento</span><span class="rv vermelho">− R$ ${fmtR(pmt)}/mês</span></div>
-      <div class="roi-row"><span class="rl">Taxa fixa concessionária (${nomeLig})</span><span class="rv laranja">− R$ ${fmtR(taxaFixa)}/mês</span></div>
+      <div class="roi-row"><span class="rl">Nova conta com solar (${nomeLig}, regras 2027)</span><span class="rv laranja">− R$ ${fmtR(novaConta)}/mês</span></div>
       <div class="roi-row total-row"><span class="rl">${labelSaldo}</span><span class="rv ${corSaldo}">${sinalSaldo}R$ ${fmtR(Math.abs(saldoF1))}/mês</span></div>`;
 
     document.getElementById('creditoBadge').innerHTML = sobraKwh > 0
       ? `<div class="credito-badge" style="margin-top:10px"><div class="cb-icon">🔋</div><div class="cb-text">Sobra de energia: <strong>+${sobraKwh} kWh/mês</strong> (R$ ${fmtR(sobraR)}) acumulados como crédito na concessionária para meses de menor geração.</div></div>`
-      : sobraKwh < 0 ? `<div class="credito-badge" style="margin-top:10px;background:#fff3e0"><div class="cb-icon">⚡</div><div class="cb-text" style="color:#7a3e00">Déficit de <strong>${Math.abs(sobraKwh)} kWh/mês</strong> (R$ ${fmtR(Math.abs(sobraR))}) complementado pela rede — incluído na taxa fixa.</div></div>` : '';
+      : sobraKwh < 0 ? `<div class="credito-badge" style="margin-top:10px;background:#fff3e0"><div class="cb-icon">⚡</div><div class="cb-text" style="color:#7a3e00">Déficit de <strong>${Math.abs(sobraKwh)} kWh/mês</strong> (R$ ${fmtR(Math.abs(sobraR))}) complementado pela rede — já incluído na nova conta.</div></div>` : '';
 
     document.getElementById('econDestaqueWrap').innerHTML = saldoF1 >= 0
       ? `<div class="econ-destaque"><div class="ed-lbl">Você já economiza desde o 1º mês</div><div class="ed-val">R$ ${fmtR(saldoF1)}/mês</div><div class="ed-sub">R$ ${fmtN(Math.round(saldoF1*12))} economizados por ano durante o financiamento</div></div>`
@@ -793,8 +808,8 @@
 
     // ROI F2
     document.getElementById('roiFase2').innerHTML = `
-      <div class="roi-row"><span class="rl">Energia solar gerada (${s.geracao} kWh × R$ 0,89)</span><span class="rv verde">R$ ${fmtR(valorEntregueMes)}/mês</span></div>
-      <div class="roi-row"><span class="rl">Taxa fixa concessionária (${nomeLig})</span><span class="rv laranja">− R$ ${fmtR(taxaFixa)}/mês</span></div>
+      <div class="roi-row"><span class="rl">Conta de luz hoje</span><span class="rv verde">R$ ${fmtR(contaAtual)}/mês</span></div>
+      <div class="roi-row"><span class="rl">Nova conta com solar (taxa mínima ou Fio B + ECR)</span><span class="rv laranja">− R$ ${fmtR(novaConta)}/mês</span></div>
       <div class="roi-row total-row"><span class="rl">✅ Economia líquida mensal</span><span class="rv verde">R$ ${fmtR(econLiqF2)}/mês</span></div>
       <div class="roi-row"><span class="rl">Economia líquida anual</span><span class="rv verde">R$ ${fmtN(Math.round(econAnoF2))}/ano</span></div>
       <div class="roi-row"><span class="rl">Payback total do sistema</span><span class="rv azul">${payback} anos</span></div>`;
@@ -887,7 +902,7 @@
     document.querySelectorAll('input[type="radio"]').forEach(r=>r.checked=false);
     document.getElementById('tabelaSistemas').classList.remove('aberta');
     document.getElementById('alertaConsumoAlto').style.display='none';
-    prazo=60; valorSistema=0; sistemaSelecionado=null; tipoLigacao='mono'; taxaFixa=50;
+    prazo=60; valorSistema=0; sistemaSelecionado=null; tipoLigacao='mono'; taxaFixa=27;
     document.querySelectorAll('#ligPills .pill').forEach((p,i)=>p.classList.toggle('selected',i===0));
     document.querySelectorAll('#prazoPills .pill').forEach((p,i)=>p.classList.toggle('selected',i===2));
     document.getElementById('prazosWrap').style.display='none';
