@@ -476,7 +476,8 @@
 <script>
   const TAXA          = 0.0099;
   const T_ENERG       = 0.89;
-  const TARIFA_CELESC = 0.90;
+  const TARIFA_CELESC = 0.89;   // mesma do CRM e do site (sem a iluminação pública)
+  const COSIP = 20;             // iluminação pública: fica fora do kWh e continua na conta com solar
   const WEBHOOK_URL   = 'https://api.datacrazy.io/v1/crm/api/crm/flows/webhooks/aa8f1ca9-f4b2-4ff7-9d68-48acc8adac1e/36d3720c-b83f-48aa-9fec-18a4a5f7da71';
 
   const SISTEMAS = [
@@ -504,7 +505,7 @@
     const falta = Math.max(0, consumo - auto - compensado);            // o que o sistema não cobre
     const minimo = (p.minimo_kwh[lig] || 30) * T;
     const base = Math.max(minimo, compensado * p.fiob_kwh + falta * T);
-    return { total: base + compensado * p.ecr_kwh, minimo, falta: falta * T };
+    return { total: base + compensado * p.ecr_kwh + COSIP, minimo, falta: falta * T };
   }
 
   // ---- RENDA ----
@@ -542,7 +543,7 @@
 
   // ---- SISTEMA ----
   function calcularSistema(contaR) {
-    const consumo = Math.round(contaR / TARIFA_CELESC);
+    const consumo = Math.round(Math.max(0, contaR - COSIP) / TARIFA_CELESC);
     if (consumo > 1320) return null;
     // Filtra sistemas elegíveis (geração >= consumo) e retorna o mais barato
     const elegiveis = SISTEMAS.filter(x => x.geracao >= consumo);
@@ -668,7 +669,7 @@
     if (msg) { document.getElementById('inelegivelMsg').innerHTML = msg; mostrarCard('inelegivel'); return; }
 
     // Calcular sistema
-    const consumoKwh = Math.round(contaR / TARIFA_CELESC);
+    const consumoKwh = Math.round(Math.max(0, contaR - COSIP) / TARIFA_CELESC);
     const s = calcularSistema(contaR);
     const nomeLig = tipoLigacao==='mono'?'Monofásico':tipoLigacao==='bi'?'Bifásico':'Trifásico';
 
@@ -761,7 +762,7 @@
     const contaAtual = Number(document.getElementById('contaEnergia').value||0);
     const renda      = Number(document.getElementById('renda').value);
     const s          = sistemaSelecionado;
-    const consumo    = Math.round(contaAtual / TARIFA_CELESC);
+    const consumo    = Math.round(Math.max(0, contaAtual - COSIP) / TARIFA_CELESC);
 
     const pmt        = calcPMT(valorSistema, prazo);
     const totalPago  = pmt * prazo;
@@ -809,7 +810,7 @@
     // ROI F2
     document.getElementById('roiFase2').innerHTML = `
       <div class="roi-row"><span class="rl">Conta de luz hoje</span><span class="rv verde">R$ ${fmtR(contaAtual)}/mês</span></div>
-      <div class="roi-row"><span class="rl">Nova conta com solar (taxa mínima ou Fio B + ECR)</span><span class="rv laranja">− R$ ${fmtR(novaConta)}/mês</span></div>
+      <div class="roi-row"><span class="rl">Nova conta com solar (taxa mínima ou Fio B + ECR + iluminação pública)</span><span class="rv laranja">− R$ ${fmtR(novaConta)}/mês</span></div>
       <div class="roi-row total-row"><span class="rl">✅ Economia líquida mensal</span><span class="rv verde">R$ ${fmtR(econLiqF2)}/mês</span></div>
       <div class="roi-row"><span class="rl">Economia líquida anual</span><span class="rv verde">R$ ${fmtN(Math.round(econAnoF2))}/ano</span></div>
       <div class="roi-row"><span class="rl">Payback total do sistema</span><span class="rv azul">${payback} anos</span></div>`;
