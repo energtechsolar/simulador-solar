@@ -497,7 +497,7 @@
 
   // ---- CONTA COM SOLAR — regras de 2027 (Lei 15.269/2025: Fio B 75% + ECR, GD II) ----
   // valores por kWh compensado, com impostos (estimativa calibrada em faturas Celesc 2026)
-  const REGRA_2027 = { fiob_kwh: 0.185, ecr_kwh: 0.224, autoconsumo: 0.30, minimo_kwh: { mono: 30, bi: 50, tri: 100 } };
+  const REGRA_2027 = { fiob_kwh: 0.185, ecr_kwh: 0.186, autoconsumo: 0.30, minimo_kwh: { mono: 30, bi: 50, tri: 100 } };
   function contaComSolar(consumo, geracao, lig) {
     const T = TARIFA_CELESC, p = REGRA_2027;
     const auto = Math.min(consumo * p.autoconsumo, geracao);           // usado na hora: não paga Fio B nem ECR
